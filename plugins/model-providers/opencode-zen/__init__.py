@@ -1,7 +1,7 @@
 """OpenCode provider profiles (Zen + Go).
 
 Both route api_mode per model in core; these profiles carry the
-chat_completions reasoning translations (GLM-5.2, Kimi K2, DeepSeek, Ox Alpha).
+chat_completions reasoning translations (GLM-5.2/5.3, Kimi K2, DeepSeek, Ox Alpha).
 """
 
 from typing import Any
@@ -41,6 +41,20 @@ def _is_glm_5_2_model(model: str | None) -> bool:
     """GLM-5.2 across alias spellings (glm-5.2 / glm-5-2 / glm-5p2)."""
     m = _flat_model_name(model)
     return any(token in m for token in ("glm-5.2", "glm-5-2", "glm-5p2"))
+
+
+# GLM-5.3's alias spellings, kept in lockstep with the zai profile's ``_GLM_5_3_TOKENS``
+# (plugins/model-providers/zai) so both wires classify the same slug set.
+_GLM_5_3_TOKENS: tuple[str, ...] = ("glm-5.3", "glm-5-3", "glm-5p3")
+
+
+def _is_glm_5_3_model(model: str | None) -> bool:
+    """GLM-5.3 across alias spellings (glm-5.3 / glm-5-3 / glm-5p3).
+
+    Deliberately not folded into :func:`_is_glm_5_2_model`: 5.2 floors at ``high``
+    (its lightest thinking level) while 5.3 grades low..max, so the two arms clamp
+    onto different vocabularies (``re_.GLM52_EFFORTS`` vs ``re_.GLM53_EFFORTS``)."""
+    return any(token in _flat_model_name(model) for token in _GLM_5_3_TOKENS)
 
 
 class OpenCodeGoProfile(ProviderProfile):
@@ -98,6 +112,18 @@ class OpenCodeGoProfile(ProviderProfile):
                 return {}, {}
             clamped = re_.clamp_effort(effort, re_.GLM52_EFFORTS, re_.GLM52_OVERRIDES)
             return {}, {"reasoning_effort": clamped if clamped in re_.GLM52_EFFORTS else "high"}
+        if _is_glm_5_3_model(model):
+            # Graded low..max knob (issue #91789). GLM-5.3 rejects fully-disabled thinking,
+            # so an explicit disable or a ``none`` request coerces to low — its lightest
+            # mode (zai-profile parity); unset still leaves the server default.
+            disabled = isinstance(reasoning_config, dict) and reasoning_config.get("enabled") is False
+            effort = re_.requested_effort(reasoning_config)
+            if disabled or effort == "none":
+                return {}, {"reasoning_effort": "low"}
+            if effort is None:
+                return {}, {}
+            clamped = re_.clamp_effort(effort, re_.GLM53_EFFORTS, re_.GLM53_OVERRIDES)
+            return {}, {"reasoning_effort": clamped if clamped in re_.GLM53_EFFORTS else "low"}
         if _flat_model_name(model).startswith("kimi-k2"):
             if not isinstance(reasoning_config, dict):
                 return {}, {}

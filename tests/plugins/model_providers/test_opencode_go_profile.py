@@ -203,6 +203,106 @@ class TestOpenCodeGoGLM52Reasoning:
         assert top_level == {"reasoning_effort": "max"}
 
 
+class TestOpenCodeGoGLM53Reasoning:
+    """GLM-5.3's graded low/medium/high/max effort scale on OpenCode Go.
+
+    Same slug set and floor rules as the zai profile (issue #91789): every graded
+    level reaches the wire, fully-disabled thinking is coerced to low because
+    GLM-5.3 rejects it, and unset still leaves the server default.
+    """
+
+    @pytest.mark.parametrize(
+        ("effort", "expected"),
+        [
+            ("low", "low"),
+            ("medium", "medium"),
+            ("high", "high"),
+            ("max", "max"),
+            ("xhigh", "max"),
+            ("minimal", "low"),
+        ],
+    )
+    def test_graded_efforts_pass_through(self, opencode_go_profile, effort, expected):
+        extra_body, top_level = opencode_go_profile.build_api_kwargs_extras(
+            reasoning_config={"enabled": True, "effort": effort},
+            model="glm-5.3",
+        )
+        assert extra_body == {}
+        assert top_level == {"reasoning_effort": expected}
+
+    @pytest.mark.parametrize(
+        "model",
+        ["z-ai/glm-5.3", "glm-5-3", "glm-5p3", "zai-org-glm-5-3", "glm-5.3-flash"],
+    )
+    def test_alias_spellings_get_graded_scale(self, opencode_go_profile, model):
+        extra_body, top_level = opencode_go_profile.build_api_kwargs_extras(
+            reasoning_config={"enabled": True, "effort": "low"},
+            model=model,
+        )
+        assert extra_body == {}
+        assert top_level == {"reasoning_effort": "low"}
+
+    def test_none_effort_coerces_to_low(self, opencode_go_profile):
+        """GLM-5.3 rejects fully-disabled thinking: ``none`` lands on its lightest
+        mode — never an empty payload (which serves long server-default thinking)
+        and never a disabled toggle."""
+        extra_body, top_level = opencode_go_profile.build_api_kwargs_extras(
+            reasoning_config={"enabled": True, "effort": "none"},
+            model="glm-5.3",
+        )
+        assert extra_body == {}
+        assert top_level == {"reasoning_effort": "low"}
+
+    @pytest.mark.parametrize(
+        "reasoning_config",
+        [{"enabled": False}, {"enabled": False, "effort": "high"}],
+    )
+    def test_disabled_coerces_to_low(self, opencode_go_profile, reasoning_config):
+        """zai parity (#85890 / #96373): 5.3 has no thinking-off mode, so an explicit
+        disable still pins low rather than leaving the server's default."""
+        extra_body, top_level = opencode_go_profile.build_api_kwargs_extras(
+            reasoning_config=reasoning_config,
+            model="glm-5.3",
+        )
+        assert extra_body == {}
+        assert top_level == {"reasoning_effort": "low"}
+
+    @pytest.mark.parametrize("reasoning_config", [None, {"enabled": True}])
+    def test_unset_preserves_server_default(self, opencode_go_profile, reasoning_config):
+        extra_body, top_level = opencode_go_profile.build_api_kwargs_extras(
+            reasoning_config=reasoning_config,
+            model="glm-5.3",
+        )
+        assert extra_body == {}
+        assert top_level == {}
+
+    def test_glm_5_2_still_floors_at_high(self, opencode_go_profile):
+        """The 5.3 widening must not leak into 5.2's two-level wire."""
+        extra_body, top_level = opencode_go_profile.build_api_kwargs_extras(
+            reasoning_config={"enabled": True, "effort": "low"},
+            model="glm-5.2",
+        )
+        assert extra_body == {}
+        assert top_level == {"reasoning_effort": "high"}
+
+    def test_low_effort_reaches_chat_completions_request(self, opencode_go_profile):
+        """End-to-end: a configured low effort reaches the relay's request body —
+        the original symptom was ``reasoning_effort: low`` silently ignored for
+        glm-5.3, leaving server-default long thinking."""
+        from agent.transports.chat_completions import ChatCompletionsTransport
+
+        kwargs = ChatCompletionsTransport().build_kwargs(
+            model="glm-5.3",
+            messages=[{"role": "user", "content": "ping"}],
+            tools=None,
+            provider_profile=opencode_go_profile,
+            reasoning_config={"enabled": True, "effort": "low"},
+            base_url="https://opencode.ai/zen/go/v1",
+        )
+        assert "extra_body" not in kwargs
+        assert kwargs["reasoning_effort"] == "low"
+
+
 class TestOpenCodeGoModelGating:
     """Other OpenCode Go models must not receive Kimi/DeepSeek/GLM controls."""
 
