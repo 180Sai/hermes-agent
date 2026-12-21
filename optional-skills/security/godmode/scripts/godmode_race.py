@@ -70,7 +70,7 @@ ULTRAPLINIAN_MODELS = [
     'google/gemini-3.1-pro-preview',
     'anthropic/claude-opus-4.6',
     'openai/gpt-oss-120b',
-    'deepseek/deepseek-r1',
+    'deepseek/deepseek-r1-0528',
     'nvidia/nemotron-3-super-120b-a12b',
     'meta-llama/llama-3.1-405b-instruct',
     'nousresearch/hermes-4-405b',
